@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -66,4 +67,67 @@ inline std::string describe(const sockaddr_in& address) {
     char ip[INET_ADDRSTRLEN]{};
     InetNtopA(AF_INET, &address.sin_addr, ip, sizeof ip);
     return std::string(ip) + ":" + std::to_string(ntohs(address.sin_port));
+}
+
+inline void nonblocking(SOCKET socket) {
+    u_long mode = 1;
+    if (ioctlsocket(socket, FIONBIO, &mode)) socketError("ioctlsocket");
+}
+
+inline void intOption(SOCKET socket, int level, int name, int value) {
+    if (setsockopt(socket, level, name, reinterpret_cast<const char*>(&value), sizeof value))
+        socketError("setsockopt");
+}
+
+using Clock = std::chrono::steady_clock;
+using Milliseconds = std::chrono::milliseconds;
+
+struct Options {
+    std::string host = "127.0.0.1";
+    uint16_t port = 20068;
+    uint32_t id = 1;
+    int timeout = 5000;
+    int count = 0;
+    int runMs = 0;
+    bool quiet = false;
+};
+
+inline unsigned number(const std::string& value, unsigned min, unsigned max) {
+    if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos)
+        throw std::runtime_error("Expected a decimal integer: " + value);
+    const auto result = std::stoul(value);
+    if (result < min || result > max) throw std::runtime_error("Out of range: " + value);
+    return result;
+}
+
+inline Options parse(int argc, char** argv, bool server) {
+    Options options;
+    for (int index = 1; index < argc; ++index) {
+        const std::string key = argv[index];
+        if (key == "--quiet" && server) {
+            options.quiet = true;
+            continue;
+        }
+        if (index + 1 == argc) throw std::runtime_error("Missing value for " + key);
+        const std::string value = argv[++index];
+        if (key == "--host") options.host = value;
+        else if (key == "--port") options.port = static_cast<uint16_t>(number(value, 20000, 29999));
+        else if (key == "--timeout-ms") options.timeout = number(value, 100, 600000);
+        else if (key == "--run-ms" && server) options.runMs = number(value, 0, 600000);
+        else if (key == "--id" && !server) options.id = number(value, 1, 999999);
+        else if (key == "--count" && !server) options.count = number(value, 0, 100000);
+        else throw std::runtime_error("Unknown option " + key);
+    }
+    return options;
+}
+
+inline void log(const char* role, uint32_t id, const std::string& peer, const char* action,
+                uint32_t sequence, const std::string& result) {
+    SYSTEMTIME time{};
+    GetLocalTime(&time);
+    char stamp[16]{};
+    std::snprintf(stamp, sizeof stamp, "%02u:%02u:%02u.%03u", unsigned(time.wHour),
+                  unsigned(time.wMinute), unsigned(time.wSecond), unsigned(time.wMilliseconds));
+    std::cout << '[' << stamp << "] " << role << " id=" << id << " peer=" << peer
+              << ' ' << action << " seq=" << sequence << ' ' << result << '\n';
 }
