@@ -32,7 +32,7 @@
 В Windows из корня проекта выполните:
 
 ```powershell
-.\tests\run.cmd "" .\results\rerun
+.\tests\run.cmd .\bin\ARM64\Release .\results\rerun
 ```
 
 Три повтора для каждого из 3, 5 и 8 клиентов, 100 сообщений от каждого, затем проверки
@@ -44,7 +44,7 @@
 Пустые аргументы оставляют значения по умолчанию. Пример для защиты:
 
 ```powershell
-.\tests\run.cmd "" .\results\defense "6" 150 3 bench 20069
+.\tests\run.cmd .\bin\ARM64\Release .\results\defense "6" 150 3 bench 20069
 ```
 
 `results/benchmark.csv` содержит сырые данные. Для построения графиков нужен Python с Pillow.
