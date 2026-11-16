@@ -138,89 +138,85 @@ public static class ChatTests
 
     private static string F(double value) { return value.ToString("F6", CultureInfo.InvariantCulture); }
 
-    public static void Bench(int port, int timeout, int clients, int repeats, int count, string output)
+    private static void Bench(int port, int timeout, int clients, int repeats, int count, StreamWriter csv)
     {
-        using (var csv = new StreamWriter(output, false, Encoding.UTF8))
+        for (int run = 1; run <= repeats; ++run)
         {
-            csv.WriteLine("run_id,student_id,seed,clients,repeat,messages_per_client,sent,expected,received,successful,errors,timeouts,tx_bytes,rx_bytes,elapsed_ms,echo_mean_ms,connect_mean_ms,deliveries_per_second");
-            for (int run = 1; run <= repeats; ++run)
+            var peers = new List<Peer>();
+            int sent = 0, received = 0, successful = 0, errors = 0, timeouts = 0, rx = 0, tx = 0;
+            double echoMs = 0, connectMs = 0;
+            var random = new Random(Seed);
+            var clock = new Stopwatch();
+            try
             {
-                var peers = new List<Peer>();
-                int sent = 0, received = 0, successful = 0, errors = 0, timeouts = 0, rx = 0, tx = 0;
-                double echoMs = 0, connectMs = 0;
-                var random = new Random(Seed);
-                var clock = new Stopwatch();
-                try
+                for (int i = 0; i < clients; ++i)
                 {
-                    for (int i = 0; i < clients; ++i)
+                    var peer = new Peer(port, i + 1, timeout);
+                    peers.Add(peer);
+                    peer.Register();
+                    connectMs += peer.ConnectMs;
+                }
+                var order = new int[clients];
+                var texts = new string[clients];
+                var sentAt = new long[clients];
+                clock.Start();
+                for (int round = 0; round < count; ++round)
+                {
+                    int seq = round + 2;
+                    for (int k = 0; k < clients; ++k)
                     {
-                        var peer = new Peer(port, i + 1, timeout);
-                        peers.Add(peer);
-                        peer.Register();
-                        connectMs += peer.ConnectMs;
+                        int i = (round + k) % clients;
+                        order[k] = i;
+                        texts[i] = "S068:" + random.Next().ToString("D10", CultureInfo.InvariantCulture) +
+                                   new string((char)('a' + i), 111);
+                        sentAt[i] = Stopwatch.GetTimestamp();
+                        peers[i].Send(Chat, seq, texts[i]);
+                        ++sent;
+                        tx += 16 + texts[i].Length;
                     }
-                    var order = new int[clients];
-                    var texts = new string[clients];
-                    var sentAt = new long[clients];
-                    clock.Start();
-                    for (int round = 0; round < count; ++round)
+
+                    foreach (int index in order)
                     {
-                        int seq = round + 2;
+                        var seen = new HashSet<int>();
                         for (int k = 0; k < clients; ++k)
                         {
-                            int i = (round + k) % clients;
-                            order[k] = i;
-                            texts[i] = "S068:" + random.Next().ToString("D10", CultureInfo.InvariantCulture) +
-                                       new string((char)('a' + i), 111);
-                            sentAt[i] = Stopwatch.GetTimestamp();
-                            peers[i].Send(Chat, seq, texts[i]);
-                            ++sent;
-                            tx += 16 + texts[i].Length;
-                        }
-
-                        foreach (int index in order)
-                        {
-                            var seen = new HashSet<int>();
-                            for (int k = 0; k < clients; ++k)
-                            {
-                                var frame = peers[index].Read();
-                                ++received;
-                                rx += frame.Bytes;
-                                Require(frame.Sender >= 1 && frame.Sender <= clients && seen.Add(frame.Sender),
-                                        "Unexpected or duplicate sender");
-                                CheckMessage(frame, frame.Sender, seq, texts[frame.Sender - 1]);
-                                ++successful;
-                                if (frame.Sender == index + 1)
-                                    echoMs += (Stopwatch.GetTimestamp() - sentAt[index]) * 1000.0 / Stopwatch.Frequency;
-                            }
+                            var frame = peers[index].Read();
+                            ++received;
+                            rx += frame.Bytes;
+                            Require(frame.Sender >= 1 && frame.Sender <= clients && seen.Add(frame.Sender),
+                                    "Unexpected or duplicate sender");
+                            CheckMessage(frame, frame.Sender, seq, texts[frame.Sender - 1]);
+                            ++successful;
+                            if (frame.Sender == index + 1)
+                                echoMs += (Stopwatch.GetTimestamp() - sentAt[index]) * 1000.0 / Stopwatch.Frequency;
                         }
                     }
-                    clock.Stop();
-                    foreach (var peer in peers) peer.Quit(count + 2);
                 }
-                catch (Exception exception)
-                {
-                    clock.Stop();
-                    var socket = (exception as SocketException) ?? (exception.InnerException as SocketException);
-                    if (socket != null && socket.SocketErrorCode == SocketError.TimedOut) ++timeouts;
-                    else ++errors;
-                    Console.Error.WriteLine(exception.Message);
-                }
-                finally { foreach (var peer in peers) peer.Dispose(); }
-
-                double elapsed = clock.Elapsed.TotalMilliseconds;
-                csv.WriteLine(string.Join(",", new object[] {
-                    "068-" + clients + "-" + run, "068", Seed, clients, run, count, sent,
-                    clients * clients * count, received, successful, errors, timeouts, tx, rx, F(elapsed),
-                    F(sent == 0 ? 0 : echoMs / sent), F(peers.Count == 0 ? 0 : connectMs / peers.Count),
-                    F(elapsed == 0 ? 0 : successful * 1000.0 / elapsed)
-                }));
-                csv.Flush();
-                Console.WriteLine("{0} clients / run {1}: {2} deliveries, {3:F2} ms",
-                                  clients, run, successful, elapsed);
-                Require(errors == 0 && timeouts == 0 && successful == clients * clients * count,
-                        "Experiment failed; consult CSV and server log");
+                clock.Stop();
+                foreach (var peer in peers) peer.Quit(count + 2);
             }
+            catch (Exception exception)
+            {
+                clock.Stop();
+                var socket = (exception as SocketException) ?? (exception.InnerException as SocketException);
+                if (socket != null && socket.SocketErrorCode == SocketError.TimedOut) ++timeouts;
+                else ++errors;
+                Console.Error.WriteLine(exception.Message);
+            }
+            finally { foreach (var peer in peers) peer.Dispose(); }
+
+            double elapsed = clock.Elapsed.TotalMilliseconds;
+            csv.WriteLine(string.Join(",", new object[] {
+                "068-" + clients + "-" + run, "068", Seed, clients, run, count, sent,
+                clients * clients * count, received, successful, errors, timeouts, tx, rx, F(elapsed),
+                F(sent == 0 ? 0 : echoMs / sent), F(peers.Count == 0 ? 0 : connectMs / peers.Count),
+                F(elapsed == 0 ? 0 : successful * 1000.0 / elapsed)
+            }));
+            csv.Flush();
+            Console.WriteLine("{0} clients / run {1}: {2} deliveries, {3:F2} ms",
+                              clients, run, successful, elapsed);
+            Require(errors == 0 && timeouts == 0 && successful == clients * clients * count,
+                    "Experiment failed; consult CSV and server log");
         }
     }
 
@@ -231,7 +227,7 @@ public static class ChatTests
                 "Expected ERROR " + text);
     }
 
-    public static void Check(int port, int timeout, string output)
+    private static void Check(int port, int timeout, string output)
     {
         using (var log = new StreamWriter(output))
         using (var a = new Peer(port, 1, timeout))
@@ -340,4 +336,130 @@ public static class ChatTests
             log.WriteLine("PASS DISCONNECT -> BYE and orderly EOF");
         }
     }
+    private static ProcessStartInfo StartInfo(string exe, string arguments)
+    {
+        return new ProcessStartInfo(exe, arguments) {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+    }
+
+    private static void WithServer(string binary, int port, int lifetime, int timeout, bool quiet,
+                                   string log, Action action)
+    {
+        string args = "--port " + port + " --run-ms " + lifetime + " --timeout-ms " + timeout;
+        if (quiet) args += " --quiet";
+        using (var file = new StreamWriter(log))
+        using (var started = new ManualResetEventSlim())
+        using (var process = new Process { StartInfo = StartInfo(binary, args) })
+        {
+            process.OutputDataReceived += (sender, e) => {
+                if (e.Data == null) return;
+                lock (file) file.WriteLine(e.Data);
+                if (e.Data.Contains(" START ")) started.Set();
+            };
+            process.ErrorDataReceived += (sender, e) => {
+                if (e.Data != null) lock (file) file.WriteLine(e.Data);
+            };
+            process.Start();
+            try
+            {
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+                var timer = Stopwatch.StartNew();
+                while (!started.Wait(50))
+                    Require(!process.HasExited && timer.ElapsedMilliseconds < 5000, "Server startup failed");
+                action();
+                Require(process.WaitForExit(lifetime + 2000), "Server shutdown timeout");
+                process.WaitForExit();
+                Require(process.ExitCode == 0, "Server exited with an error");
+            }
+            finally
+            {
+                if (!process.HasExited) { process.Kill(); process.WaitForExit(); }
+            }
+        }
+        Require(File.ReadAllText(log).Contains(" STOP "), "Server did not stop cleanly");
+    }
+
+    private static string Record(string exe, string args, string output, int expected)
+    {
+        using (var p = Process.Start(StartInfo(exe, args)))
+        {
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            var stderr = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(8000))
+            {
+                p.Kill();
+                p.WaitForExit();
+                throw new InvalidOperationException("Child did not exit: " + exe);
+            }
+            var log = stdout.Result + stderr.Result;
+            File.WriteAllText(output, log);
+            Require(p.ExitCode == expected, "Unexpected exit code: " + log);
+            return log;
+        }
+    }
+
+    private static int Option(string value, int fallback, int min, int max)
+    {
+        int n = string.IsNullOrEmpty(value) ? fallback : int.Parse(value, CultureInfo.InvariantCulture);
+        Require(n >= min && n <= max, "Numeric argument out of range: " + n);
+        return n;
+    }
+
+    public static void Run(string tests, string binaries, string output, string configurations,
+                           string messages, string runs, string mode, string selectedPort)
+    {
+        if (string.IsNullOrEmpty(binaries)) binaries = Path.Combine(tests, @"..\bin\ARM64\Release");
+        if (string.IsNullOrEmpty(output)) output = Path.Combine(tests, @"..\results");
+        if (string.IsNullOrEmpty(configurations)) configurations = "3,5,8";
+        if (string.IsNullOrEmpty(mode)) mode = "all";
+        Require(mode == "all" || mode == "bench" || mode == "check", "Mode must be all, bench or check");
+        int count = Option(messages, 100, 1, 1000);
+        int repeats = Option(runs, 3, 1, 20);
+        int port = Option(selectedPort, 20068, 20000, 29999);
+        var clients = Array.ConvertAll(configurations.Split(','), item => Option(item, 3, 2, 32));
+        Require(new HashSet<int>(clients).Count == clients.Length, "Duplicate client counts");
+        Directory.CreateDirectory(output);
+
+        string server = Path.GetFullPath(Path.Combine(binaries, "server.exe"));
+        string client = Path.GetFullPath(Path.Combine(binaries, "client.exe"));
+        if (mode == "all" || mode == "bench")
+        {
+            int budget = Math.Min(600000, Math.Max(12000, clients.Length * repeats * count * 4));
+            using (var csv = new StreamWriter(Path.Combine(output, "benchmark.csv"), false, Encoding.UTF8))
+            {
+                csv.WriteLine("run_id,student_id,seed,clients,repeat,messages_per_client,sent,expected,received,successful,errors,timeouts,tx_bytes,rx_bytes,elapsed_ms,echo_mean_ms,connect_mean_ms,deliveries_per_second");
+                WithServer(server, port, budget, 5000, true, Path.Combine(output, "server-bench.log"), () => {
+                    foreach (int n in clients) Bench(port, 5000, n, repeats, count, csv);
+                });
+            }
+        }
+        if (mode == "all" || mode == "check")
+        {
+            string log = Path.Combine(output, "server-check.log");
+            string checks = Path.Combine(output, "checks.txt");
+            WithServer(server, port, 8000, 1200, false, log, () => {
+                Check(port, 3500, checks);
+                string clientLog = Record(client, "--id 68 --count 3 --timeout-ms 2500 --port " + port,
+                                          Path.Combine(output, "client-demo.log"), 0);
+                Require(clientLog.Contains("ECHO seq=4 OK") && clientLog.Contains("RECV seq=5 BYE"),
+                        "Native client did not complete its exchange");
+                Record(server, "--port " + port, Path.Combine(output, "port-busy.log"), 1);
+            });
+
+            var lines = File.ReadAllLines(log);
+            Require(Array.Exists(lines, line => line.Contains(" id=4 ") && line.Contains("QUEUE_LIMIT")),
+                    "Slow peer did not hit the queue limit");
+            Require(Array.Exists(lines, line => line.Contains(" id=3 ") && line.Contains("WSA=10054")),
+                    "TCP reset was not logged as WSAECONNRESET");
+            File.AppendAllText(checks, "PASS slow peer queue limit and WSAECONNRESET confirmed in server log" + Environment.NewLine);
+            Record(client, "--id 68 --count 1 --timeout-ms 2500 --port " + port,
+                   Path.Combine(output, "server-offline.log"), 1);
+            File.AppendAllText(checks, "PASS native client smoke test, occupied port, unavailable server" + Environment.NewLine);
+            Console.Write(File.ReadAllText(checks));
+        }
+    }
+
 }
