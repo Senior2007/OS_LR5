@@ -103,7 +103,12 @@ public static class ChatTests
         }
 
         public bool Pending { get { return stream.DataAvailable; } }
-        public void Reset() { client.LingerState = new LingerOption(true, 0); client.Close(); }
+        public void Reset()
+        {
+            // Close the raw socket before NetworkStream can send an orderly FIN.
+            client.Client.LingerState = new LingerOption(true, 0);
+            client.Client.Close(0);
+        }
         public void Dispose() { client.Close(); }
     }
 
@@ -340,7 +345,8 @@ public static class ChatTests
     {
         return new ProcessStartInfo(exe, arguments) {
             UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
     }
 

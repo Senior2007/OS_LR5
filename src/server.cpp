@@ -266,6 +266,7 @@ int main(int argc, char** argv) {
     try {
         const auto options = parse(argc, argv, true);
         Winsock winsock;
+        SetConsoleOutputCP(CP_UTF8);
         SetConsoleCtrlHandler(onControl, TRUE);
         Server(options).run();
     } catch (const std::exception& error) {

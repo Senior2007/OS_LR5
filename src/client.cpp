@@ -13,18 +13,6 @@ BOOL WINAPI onControl(DWORD event) {
     return TRUE;
 }
 
-std::string utf8(const std::wstring& text) {
-    if (text.empty()) return {};
-    const int count = static_cast<int>(text.size());
-    const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
-                                         count, nullptr, 0, nullptr, nullptr);
-    if (!size) return {};
-    std::string result(size, '\0');
-    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), count,
-                        result.data(), size, nullptr, nullptr);
-    return result;
-}
-
 class Client {
     Options options_;
     std::string peer_;

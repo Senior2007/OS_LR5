@@ -13,12 +13,25 @@
 #include <string>
 #include <utility>
 
+inline std::string utf8(const std::wstring& text) {
+    if (text.empty()) return {};
+    const int count = static_cast<int>(text.size());
+    const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
+                                         count, nullptr, 0, nullptr, nullptr);
+    if (!size) return {};
+    std::string result(size, '\0');
+    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), count,
+                        result.data(), size, nullptr, nullptr);
+    return result;
+}
+
 inline std::string errorText(const char* operation, int code) {
-    char message[512]{};
-    FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                   nullptr, code, 0, message, sizeof message, nullptr);
+    wchar_t message[512]{};
+    const auto size = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                                     nullptr, code, 0, message, 512, nullptr);
+    const auto detail = utf8(std::wstring(message, size));
     return std::string(operation) + " WSA=" + std::to_string(code) +
-           " " + std::string(message).substr(0, std::string(message).find_first_of("\r\n"));
+           " " + detail.substr(0, detail.find_first_of("\r\n"));
 }
 
 [[noreturn]] inline void socketError(const char* operation) {
