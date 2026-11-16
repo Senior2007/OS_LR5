@@ -1,0 +1,11 @@
+PASS duplicate id -> ERROR ID_IN_USE, EOF
+PASS fragmented length/header -> one complete MESSAGE per client
+PASS two frames in one write -> two ordered MESSAGE frames
+PASS unknown type and repeated seq -> ERROR; valid request still works
+PASS oversized length -> ERROR BAD_LENGTH, EOF
+PASS incomplete login or frame -> ERROR and EOF
+PASS TCP reset -> remaining clients work and id can reconnect
+PASS slow client reads nothing; 256/256 fast deliveries in 47.695600 ms
+PASS DISCONNECT -> BYE and orderly EOF
+PASS slow peer queue limit and WSAECONNRESET confirmed in server log
+PASS native client smoke test, occupied port, unavailable server
