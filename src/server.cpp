@@ -1,6 +1,7 @@
 #include "protocol.hpp"
 
 #include <atomic>
+#include <algorithm>
 #include <deque>
 #include <list>
 #include <memory>

@@ -97,7 +97,7 @@ inline unsigned number(const std::string& value, unsigned min, unsigned max) {
         throw std::runtime_error("Expected a decimal integer: " + value);
     const auto result = std::stoul(value);
     if (result < min || result > max) throw std::runtime_error("Out of range: " + value);
-    return result;
+    return static_cast<unsigned>(result);
 }
 
 inline Options parse(int argc, char** argv, bool server) {
