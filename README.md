@@ -62,4 +62,4 @@ python tests/plot_results.py results/benchmark.csv results/figures
 - `src/protocol.hpp`, `src/net.hpp` — кодирование кадров и функции Winsock.
 - `tests/` — воспроизводимые проверки и построение графиков.
 - `results/` — замеры и журналы Windows.
-- `docs/` — отчет и памятка к защите.
+- `docs/` — отчет.
